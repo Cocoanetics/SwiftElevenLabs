@@ -11,6 +11,32 @@ struct ElevenLabsCLI: AsyncParsableCommand {
 		version: elevenLabsVersion,
 		subcommands: [TTSCommand.self, STTCommand.self, VoicesCommand.self, UsageCommand.self]
 	)
+
+	/// Parses and runs the command like `AsyncParsableCommand.main()`, except that a
+	/// parsing or validation failure is printed as the JSON error envelope when
+	/// `--json` is on the command line, so scripts can decode every failure.
+	static func main() async {
+		do {
+			var command = try parseAsRoot()
+			if var asyncCommand = command as? AsyncParsableCommand {
+				try await asyncCommand.run()
+			} else {
+				try command.run()
+			}
+		} catch {
+			if !(error is ExitCode), exitCode(for: error) != .success, wantsJSON(CommandLine.arguments.dropFirst()) {
+				let failure = CLIError(code: "invalid_arguments", message: message(for: error))
+				try? printJSON(["error": failure])
+				Self.exit(withError: ExitCode(exitCode(for: error).rawValue))
+			}
+			Self.exit(withError: error)
+		}
+	}
+
+	/// Whether `--json` appears among the options (before a `--` terminator).
+	static func wantsJSON(_ arguments: ArraySlice<String>) -> Bool {
+		arguments.prefix { $0 != "--" }.contains("--json")
+	}
 }
 
 /// Options every API command shares.
