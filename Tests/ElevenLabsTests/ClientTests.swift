@@ -119,4 +119,86 @@ struct ClientTests {
 		#expect(usage.resetDate == Date(timeIntervalSince1970: 1_800_000_000))
 		#expect(usage.tier == "creator")
 	}
+
+	@Test("A dropped connection is not replayed for a billable POST")
+	func lostConnectionNotRetriedForPost() async throws {
+		let server = StubServer([.fail(.networkConnectionLost), StubResponse(status: 200, body: Data([1]))])
+
+		await #expect(throws: ElevenLabsError.self) {
+			try await server.client().textToSpeech(TextToSpeechRequest(text: "x", voiceID: "v"))
+		}
+		#expect(server.requests.count == 1)
+	}
+
+	@Test("A dropped connection is retried for an idempotent GET")
+	func lostConnectionRetriedForGet() async throws {
+		let server = StubServer([.fail(.timedOut), .json(Self.usageJSON)])
+
+		let usage = try await server.client().usage()
+
+		#expect(usage.characterCount == 1000)
+		#expect(server.requests.count == 2)
+	}
+
+	@Test("A failure before the request reached the server is retried for a POST too")
+	func unreachableRetriedForPost() async throws {
+		let server = StubServer([.fail(.cannotConnectToHost), StubResponse(status: 200, body: Data([1]))])
+
+		let speech = try await server.client().textToSpeech(TextToSpeechRequest(text: "x", voiceID: "v"))
+
+		#expect(speech.audio == Data([1]))
+		#expect(server.requests.count == 2)
+	}
+
+	@Test("Retry-After accepts delay-seconds and HTTP-dates and is bounded")
+	func retryAfterParsing() {
+		let now = Date(timeIntervalSince1970: 784_111_757) // Sun, 06 Nov 1994 08:49:17 GMT
+
+		#expect(RetryPolicy.parseRetryAfter("7") == 7)
+		#expect(RetryPolicy.parseRetryAfter(" 2.5 ") == 2.5)
+		#expect(RetryPolicy.parseRetryAfter("Sun, 06 Nov 1994 08:49:37 GMT", now: now) == 20)
+		#expect(RetryPolicy.parseRetryAfter("Sunday, 06-Nov-94 08:49:37 GMT", now: now) == 20)
+		#expect(RetryPolicy.parseRetryAfter("Sun Nov  6 08:49:37 1994", now: now) == 20)
+		#expect(RetryPolicy.parseRetryAfter("Sun, 06 Nov 1994 08:00:00 GMT", now: now) == 0)
+		#expect(RetryPolicy.parseRetryAfter("10000000000000000") == RetryPolicy.maxRetryAfter)
+		#expect(RetryPolicy.parseRetryAfter("-5") == 0)
+		#expect(RetryPolicy.parseRetryAfter("inf") == nil)
+		#expect(RetryPolicy.parseRetryAfter("nan") == nil)
+		#expect(RetryPolicy.parseRetryAfter("soon") == nil)
+	}
+
+	@Test("A huge or non-finite Retry-After cannot overflow the delay")
+	func retryAfterOverflow() {
+		let policy = RetryPolicy.default
+
+		#expect(policy.delay(forAttempt: 0, retryAfter: 1e16) == .seconds(30))
+		#expect(policy.delay(forAttempt: 0, retryAfter: .infinity) == .seconds(1))
+		#expect(policy.delay(forAttempt: 1, retryAfter: .nan) == .seconds(2))
+
+		let error = ElevenLabsError.rateLimited(retryAfter: 1e300, message: nil, requestID: nil)
+		#expect(error.localizedDescription.contains("retry after 86400 s"))
+	}
+
+	@Test("An HTTP-date Retry-After on a 503 sets the wait")
+	func retryAfterDateHeader() async throws {
+		let formatter = DateFormatter()
+		formatter.locale = Locale(identifier: "en_US_POSIX")
+		formatter.timeZone = TimeZone(identifier: "GMT")
+		formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+		let past = formatter.string(from: Date(timeIntervalSinceNow: -60))
+
+		let server = StubServer([
+			.json(#"{"detail": "busy"}"#, status: 503, headers: ["Retry-After": past]),
+			.json(Self.usageJSON)
+		])
+		// A date in the past means "now": the retry happens without the 10 s base delay.
+		let client = server.client(retryPolicy: RetryPolicy(maxRetries: 1, baseDelay: .seconds(10), maxDelay: .seconds(10)))
+		let clock = ContinuousClock()
+		let start = clock.now
+
+		_ = try await client.usage()
+
+		#expect(clock.now - start < .seconds(5))
+		#expect(server.requests.count == 2)
+	}
 }

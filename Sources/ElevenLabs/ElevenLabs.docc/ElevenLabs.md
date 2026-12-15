@@ -29,7 +29,9 @@ let wav = WAV.data(pcm: speech.audio, sampleRate: speech.format.sampleRate ?? 44
 ```
 
 Rate-limited (429) and server-error (5xx) responses are retried with exponential
-backoff according to the client's ``RetryPolicy``, honouring `Retry-After`. Errors
+backoff according to the client's ``RetryPolicy``, honouring `Retry-After`. A
+timeout or dropped connection is retried only for read-only requests, so a
+billable generation is never sent twice. Errors
 from a response carry the API's `request-id` in ``ElevenLabsError/requestID``.
 
 ## Topics

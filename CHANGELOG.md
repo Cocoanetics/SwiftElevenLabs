@@ -21,7 +21,11 @@ All notable changes to this project are documented here. The format follows
 - Usage: characters used, limit and reset date of the current period.
 - Sound effects generation.
 - `WAV` helper to wrap PCM output in a WAV header.
-- Retry with exponential backoff for 429 and 5xx responses, honouring `Retry-After`.
+- Retry with exponential backoff for 429 and 5xx responses, honouring `Retry-After`
+  (seconds or HTTP date). Timeouts and dropped connections are retried only for
+  idempotent requests, so billable generations are never replayed.
+- With `--json`, argument and validation errors are printed as the JSON error
+  envelope too (`invalid_arguments`).
 - `elevenlabs` CLI with `tts`, `stt`, `voices` (`--search`, `--add`) and `usage`,
   each with `--json`; `--version` from the git tag.
 - Agent skill `Skills/elevenlabs/SKILL.md`.

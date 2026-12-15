@@ -135,9 +135,12 @@ print("\(usage.characterCount)/\(usage.characterLimit), resets \(usage.resetDate
 ### Errors and retries
 
 Every call throws `ElevenLabsError`. Responses with 429 or 5xx are retried with
-exponential backoff (honouring `Retry-After`) according to the client's
-`RetryPolicy` (default: 3 retries, 1 s doubling to at most 30 s). Errors from a
-response carry the API's `request-id`:
+exponential backoff (honouring `Retry-After` in seconds or as an HTTP date)
+according to the client's `RetryPolicy` (default: 3 retries, 1 s doubling to at
+most 30 s). A request that never reached the server is retried too; a timeout or
+dropped connection is retried only for read-only requests, never for a billable
+POST such as text to speech, which might otherwise be generated and charged twice.
+Errors from a response carry the API's `request-id`:
 
 ```swift
 do {

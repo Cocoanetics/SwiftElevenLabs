@@ -9,6 +9,12 @@ struct StubResponse: Sendable {
 	var status: Int = 200
 	var headers: [String: String] = [:]
 	var body = Data()
+	/// When set, the request fails with this transport error instead of a response.
+	var failure: URLError.Code?
+
+	static func fail(_ code: URLError.Code) -> StubResponse {
+		StubResponse(failure: code)
+	}
 
 	static func json(_ string: String, status: Int = 200, headers: [String: String] = [:]) -> StubResponse {
 		StubResponse(status: status, headers: headers.merging(["Content-Type": "application/json"]) { current, _ in current }, body: Data(string.utf8))
@@ -120,6 +126,11 @@ final class StubURLProtocol: URLProtocol {
 			body: request.httpBody ?? Self.read(request.httpBodyStream)
 		)
 		let stub = server.respond(to: recorded)
+
+		if let failure = stub.failure {
+			client?.urlProtocol(self, didFailWithError: URLError(failure))
+			return
+		}
 
 		guard let response = HTTPURLResponse(url: url, statusCode: stub.status, httpVersion: "HTTP/1.1", headerFields: stub.headers) else {
 			client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))

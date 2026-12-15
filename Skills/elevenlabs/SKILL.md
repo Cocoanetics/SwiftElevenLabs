@@ -114,6 +114,9 @@ stdout as:
 ```
 
 `code` is the API's status (e.g. `voice_not_found`, `quota_exceeded`) or one of
-`missing_api_key`, `rate_limited`, `transport_error`, `invalid_request`.
+`missing_api_key`, `rate_limited`, `transport_error`, `invalid_request`, or
+`invalid_arguments` (a bad option or value; exit status 64).
 Rate limits (429) and server errors (5xx) are retried automatically with backoff
-before an error is reported.
+before an error is reported. A timeout during `tts`, `stt` or a sound generation
+is not retried, because the request may already have been billed; check
+`elevenlabs usage` before running it again.

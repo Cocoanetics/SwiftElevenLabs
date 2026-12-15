@@ -65,7 +65,9 @@ extension ElevenLabsError: LocalizedError {
 		case .rateLimited(let retryAfter, let message, _):
 			var text = "ElevenLabs rate limit exceeded"
 			if let message { text += ": \(message)" }
-			if let retryAfter { text += " (retry after \(Int(retryAfter.rounded(.up))) s)" }
+			if let retryAfter, retryAfter.isFinite, retryAfter >= 0 {
+				text += " (retry after \(Int(min(retryAfter, 86_400).rounded(.up))) s)"
+			}
 			return text + suffix
 		case .transport(let description):
 			return "Could not reach the ElevenLabs API: \(description)"

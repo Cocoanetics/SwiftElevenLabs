@@ -116,6 +116,10 @@ extension ElevenLabsClient {
 
 	/// Sends `request`, retrying 429/5xx responses and transient network failures
 	/// according to ``retryPolicy``.
+	///
+	/// A failure that may have happened after the server received the request
+	/// (a timeout or a dropped connection) is only retried for idempotent methods:
+	/// replaying a POST could create, and bill, the same generation twice.
 	func send(_ request: URLRequest) async throws(ElevenLabsError) -> HTTPResult {
 		var attempt = 0
 
@@ -129,7 +133,7 @@ extension ElevenLabsClient {
 				throw .cancelled
 			} catch is CancellationError {
 				throw .cancelled
-			} catch let error as URLError where Self.isTransient(error) && attempt < retryPolicy.maxRetries {
+			} catch let error as URLError where Self.isSafeToRetry(error, method: request.httpMethod) && attempt < retryPolicy.maxRetries {
 				try await pause(retryPolicy.delay(forAttempt: attempt, retryAfter: nil))
 				attempt += 1
 				continue
@@ -145,7 +149,7 @@ extension ElevenLabsClient {
 				return HTTPResult(data: data, response: response)
 			}
 
-			let retryAfter = response.value(forHTTPHeaderField: "Retry-After").flatMap { TimeInterval($0.trimmingCharacters(in: .whitespaces)) }
+			let retryAfter = response.value(forHTTPHeaderField: "Retry-After").flatMap { RetryPolicy.parseRetryAfter($0) }
 
 			if RetryPolicy.isRetryable(status: response.statusCode), attempt < retryPolicy.maxRetries {
 				try await pause(retryPolicy.delay(forAttempt: attempt, retryAfter: retryAfter))
@@ -169,10 +173,16 @@ extension ElevenLabsClient {
 		}
 	}
 
-	private static func isTransient(_ error: URLError) -> Bool {
+	/// Whether a transport failure can be retried without risking a duplicate
+	/// server-side operation.
+	static func isSafeToRetry(_ error: URLError, method: String?) -> Bool {
 		switch error.code {
-		case .timedOut, .networkConnectionLost, .cannotConnectToHost, .dnsLookupFailed, .notConnectedToInternet:
+		case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .notConnectedToInternet:
+			// The request never reached the server.
 			return true
+		case .timedOut, .networkConnectionLost:
+			// The server may already have processed (and billed) the request.
+			return ["GET", "HEAD", "OPTIONS"].contains((method ?? "GET").uppercased())
 		default:
 			return false
 		}
