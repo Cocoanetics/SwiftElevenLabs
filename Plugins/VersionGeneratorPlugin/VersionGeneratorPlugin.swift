@@ -15,6 +15,10 @@ import Foundation
 // and understands POSIX quoting — so the Windows branch just points at that with
 // the paths in forward-slash (`D:/…`) form. Any failure falls back to "0.0.0", so
 // a shallow checkout with no tags never breaks the build.
+//
+// The paths are decoded filesystem paths (`path(percentEncoded: false)`), passed
+// to the script as positional parameters rather than spliced into its text, so a
+// checkout under e.g. "Swift Projects" or one containing quotes works.
 @main
 struct VersionGeneratorPlugin: BuildToolPlugin {
 	func createBuildCommands(context: PluginContext, target: Target) throws -> [Command] {
@@ -27,23 +31,24 @@ struct VersionGeneratorPlugin: BuildToolPlugin {
 		let out = bashPath(outputURL)
 		#else
 		let executable = URL(filePath: "/bin/sh")
-		let pkg = context.package.directoryURL.path()
-		let out = outputURL.path()
+		let pkg = context.package.directoryURL.path(percentEncoded: false)
+		let out = outputURL.path(percentEncoded: false)
 		#endif
 
-		let arguments = [
-			"-c",
-			"""
-			if [ -f "\(pkg)/.version" ]; then
-				VERSION=$(cat "\(pkg)/.version")
+		// $1 is the package directory, $2 the output file. The version is reduced to
+		// characters that are safe inside a Swift string literal.
+		let script = """
+			if [ -f "$1/.version" ]; then
+				VERSION=$(cat "$1/.version")
 			else
-				VERSION=$(git -C "\(pkg)" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')
+				VERSION=$(git -C "$1" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')
 			fi
+			VERSION=$(printf '%s' "$VERSION" | tr -cd 'A-Za-z0-9.+_-')
 			if [ -z "$VERSION" ]; then VERSION="0.0.0"; fi
-			echo '// Auto-generated from git tag or .version file — do not edit' > "\(out)"
-			echo 'public let elevenLabsVersion = "'"$VERSION"'"' >> "\(out)"
+			echo '// Auto-generated from git tag or .version file — do not edit' > "$2"
+			echo 'public let elevenLabsVersion = "'"$VERSION"'"' >> "$2"
 			"""
-		]
+		let arguments = ["-c", script, "version-generator", pkg, out]
 
 		return [
 			.prebuildCommand(
@@ -61,7 +66,7 @@ struct VersionGeneratorPlugin: BuildToolPlugin {
 /// drive letter (`D:/…`), tolerating the `/D:/…`, `D:/…`, and `D:\…` forms
 /// Foundation may hand back.
 private func bashPath(_ url: URL) -> String {
-	var path = url.path().replacingOccurrences(of: "\\", with: "/")
+	var path = url.path(percentEncoded: false).replacingOccurrences(of: "\\", with: "/")
 	let chars = Array(path)
 	// Strip a leading slash before a drive letter: "/D:/…" -> "D:/…".
 	if chars.count >= 3, chars[0] == "/", chars[1].isLetter, chars[2] == ":" {
