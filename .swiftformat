@@ -1,0 +1,17 @@
+# swiftformat configuration (same as Cocoanetics/SwiftText). Run locally; CI
+# enforces SwiftLint only.
+#
+# Run:
+#   swiftformat .
+
+--swiftversion 6.1
+--indent tab
+--indentcase false
+--tabwidth unspecified
+--patternlet inline
+
+# trailingCommas and wrapMultilineStatementBraces conflict with SwiftLint;
+# redundantReturn can break generic inference in async closures.
+--disable trailingCommas,wrapMultilineStatementBraces,redundantReturn
+
+--exclude .build

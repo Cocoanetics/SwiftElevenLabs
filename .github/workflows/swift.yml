@@ -1,0 +1,66 @@
+---
+name: Swift
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+# Cancel earlier runs of this workflow on the same branch when a new commit arrives.
+concurrency:
+  group: swift-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  build-macos:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # Tags let the version plugin's `git describe` report the release.
+          fetch-depth: 0
+      - name: Swift version
+        run: swift --version
+      - name: Build (macOS)
+        run: swift build --build-tests
+      # The tests stub the network with a URLProtocol; they never call the real API.
+      - name: Test (macOS)
+        run: swift test --skip-build
+      - name: Build & smoke-test the CLI (macOS)
+        run: |
+          swift build -c release --product elevenlabs
+          BIN="$(swift build -c release --product elevenlabs --show-bin-path)"
+          "$BIN/elevenlabs" --version
+          "$BIN/elevenlabs" tts --help > /dev/null
+          # Without a key every API command must fail cleanly with a JSON error.
+          if env -u ELEVENLABS_API_KEY "$BIN/elevenlabs" usage --json > err.json; then
+            echo "usage succeeded without an API key"; exit 1
+          fi
+          grep -q '"missing_api_key"' err.json
+
+  # The library needs only Foundation + FoundationNetworking, so it builds and
+  # its stubbed tests run on Linux too.
+  build-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container:
+      image: swift:6.4.2-jammy
+    steps:
+      - uses: actions/checkout@v6
+      - name: Swift version
+        run: swift --version
+      - name: Build (Linux)
+        run: swift build --build-tests
+      - name: Test (Linux)
+        run: swift test --skip-build
+      - name: Build & smoke-test the CLI (Linux)
+        run: |
+          swift build -c release --product elevenlabs
+          BIN="$(swift build -c release --product elevenlabs --show-bin-path)"
+          "$BIN/elevenlabs" --version

@@ -1,0 +1,5 @@
+{
+  "name": "elevenlabs",
+  "description": "Generate speech from text, transcribe audio, find voices and check character usage with the ElevenLabs API through the elevenlabs CLI.",
+  "author": "Oliver Drobnik"
+}
